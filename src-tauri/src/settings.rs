@@ -12,11 +12,21 @@ pub struct Settings {
     pub autostart: bool,
     /// Folder the file picker opened last (the parent of the first file chosen).
     pub last_dir: Option<String>,
+    /// Check GitHub for a new version once a day. Off unless the user turns it on (network).
+    pub auto_update: bool,
+    /// When the last update check ran (Unix seconds), automatic or manual.
+    pub last_update_check: Option<u64>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { shortcut: DEFAULT_SHORTCUT.to_string(), autostart: false, last_dir: None }
+        Self {
+            shortcut: DEFAULT_SHORTCUT.to_string(),
+            autostart: false,
+            last_dir: None,
+            auto_update: false,
+            last_update_check: None,
+        }
     }
 }
 
@@ -48,12 +58,19 @@ mod tests {
     #[test]
     fn missing_fields_take_defaults() {
         let s: Settings = serde_json::from_str(r#"{"autostart": true}"#).unwrap();
-        assert_eq!(s, Settings { shortcut: DEFAULT_SHORTCUT.into(), autostart: true, last_dir: None });
+        assert_eq!(s, Settings { autostart: true, ..Settings::default() });
+        assert!(!s.auto_update, "update checks must stay off unless the user turns them on");
     }
 
     #[test]
     fn round_trips() {
-        let s = Settings { shortcut: "Alt+Space".into(), autostart: true, last_dir: Some("/tmp".into()) };
+        let s = Settings {
+            shortcut: "Alt+Space".into(),
+            autostart: true,
+            last_dir: Some("/tmp".into()),
+            auto_update: true,
+            last_update_check: Some(1_700_000_000),
+        };
         assert_eq!(serde_json::from_str::<Settings>(&serde_json::to_string(&s).unwrap()).unwrap(), s);
     }
 }

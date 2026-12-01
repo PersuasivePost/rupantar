@@ -275,6 +275,10 @@ export interface Settings {
   autostart: boolean;
   /** Folder the file picker opened last. */
   last_dir?: string | null;
+  /** Check GitHub for a new version once a day (off unless the user turns it on). */
+  auto_update: boolean;
+  /** Unix seconds of the last update check, automatic or manual. */
+  last_update_check?: number | null;
 }
 
 type Unlisten = () => void;
@@ -338,7 +342,7 @@ export async function setHideOnBlur(enabled: boolean): Promise<void> {
   if (isTauri()) await invoke("set_hide_on_blur", { enabled });
 }
 
-const DEFAULT_SETTINGS: Settings = { shortcut: "CommandOrControl+Shift+Space", autostart: false };
+const DEFAULT_SETTINGS: Settings = { shortcut: "CommandOrControl+Shift+Space", autostart: false, auto_update: false };
 let mockSettings = { ...DEFAULT_SETTINGS };
 
 export async function getSettings(): Promise<Settings> {
@@ -356,6 +360,70 @@ export async function setAutostart(enabled: boolean): Promise<Settings> {
   if (isTauri()) return invoke<Settings>("set_autostart", { enabled });
   mockSettings = { ...mockSettings, autostart: enabled };
   return { ...mockSettings };
+}
+
+// ── Updates ──────────────────────────────────────────────────────────────────────────────────
+// Network use with consent only: a check runs when the user presses "Check for updates", or
+// daily if they turned automatic checks on; an install only from their button.
+
+export interface UpdateInfo {
+  version: string;
+  current: string;
+  notes?: string | null;
+  /** RFC 3339 publish date, if known. */
+  date?: string | null;
+}
+
+export interface UpdateProgress {
+  done: number;
+  total?: number | null;
+}
+
+/** Asks GitHub for the latest release. Call only from a user action. Resolves null when up to date. */
+export async function checkUpdate(): Promise<UpdateInfo | null> {
+  if (isTauri()) return invoke<UpdateInfo | null>("check_update");
+  await new Promise((r) => setTimeout(r, 600));
+  return mockUpdate ? { version: "0.2.0", current: "dev", notes: "Browser preview: a pretend update." } : null;
+}
+
+/** An update an earlier check found (no network). */
+export async function pendingUpdate(): Promise<UpdateInfo | null> {
+  return isTauri() ? invoke<UpdateInfo | null>("pending_update") : null;
+}
+
+/** Downloads and installs the found update, then the app restarts. Call only from a user action. */
+export async function installUpdate(onProgress: (p: UpdateProgress) => void): Promise<void> {
+  if (!isTauri()) {
+    for (let done = 0; done <= 10; done++) {
+      onProgress({ done: done * 1_000_000, total: 10_000_000 });
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    throw new Error("The browser preview can't install updates.");
+  }
+  const unlisten = await listen<UpdateProgress>("update-progress", (e) => onProgress(e.payload));
+  try {
+    await invoke("install_update");
+  } finally {
+    unlisten();
+  }
+}
+
+export async function setUpdateCheck(enabled: boolean): Promise<Settings> {
+  if (isTauri()) return invoke<Settings>("set_update_check", { enabled });
+  mockSettings = { ...mockSettings, auto_update: enabled };
+  return { ...mockSettings };
+}
+
+/** An automatic check found an update while Settings was open. */
+export async function onUpdateAvailable(cb: (u: UpdateInfo) => void): Promise<Unlisten> {
+  if (!isTauri()) return () => {};
+  return listen<UpdateInfo>("update-available", (e) => cb(e.payload));
+}
+
+/** Browser preview: whether "Check for updates" pretends to find one. */
+let mockUpdate = true;
+export function setMockUpdate(available: boolean): void {
+  mockUpdate = available;
 }
 
 // ---- Packs --------------------------------------------------------------------------------

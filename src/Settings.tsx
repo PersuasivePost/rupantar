@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Bug, Clipboard, ChevronRight, FileText, Info, Keyboard, Package, Power, Scale, Star, WandSparkles } from "lucide-react";
-import { appInfo, debugInfo, getSettings, openGithub, setAutostart, setShortcut, thirdPartyNotices, type Notice, type PackId, type Settings as SettingsData } from "./api";
+import { ArrowLeft, Bug, Clipboard, ChevronRight, Download, FileText, Info, Keyboard, Package, Power, Scale, Star, WandSparkles } from "lucide-react";
+import { appInfo, checkUpdate, debugInfo, getSettings, installUpdate, onUpdateAvailable, openGithub, pendingUpdate, setAutostart, setShortcut, setUpdateCheck, thirdPartyNotices, type Notice, type PackId, type Settings as SettingsData, type UpdateInfo, type UpdateProgress } from "./api";
 import { THIRD_PARTY, type ThirdParty } from "./licenses";
 import { PACK_INFO, formatBytes, progressFraction, progressLabel, usePack } from "./lib/usePack";
 
@@ -183,11 +183,113 @@ function General({ onLicenses }: { onLicenses: () => void }) {
 
       {error && <p role="alert" className="text-sm" style={{ color: "#f87171" }}>{error}</p>}
 
+      <UpdateSection settings={settings} onSettings={setSettings} />
+
       <PackSection pack="office" />
       <PackSection pack="ai" />
 
       <About onLicenses={onLicenses} />
     </main>
+  );
+}
+
+/** Settings → Updates: a manual check, the opt-in daily check, and install with progress. */
+function UpdateSection({ settings, onSettings }: { settings: SettingsData | null; onSettings: (s: SettingsData) => void }) {
+  const [state, setState] = useState<"idle" | "checking" | "current" | "available" | "installing">("idle");
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [progress, setProgress] = useState<UpdateProgress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const found = (u: UpdateInfo) => { setUpdate(u); setState("available"); };
+    void pendingUpdate().then((u) => u && found(u));
+    const unlisten = onUpdateAvailable(found);
+    return () => void unlisten.then((f) => f());
+  }, []);
+
+  const check = async () => {
+    setError(null);
+    setState("checking");
+    try {
+      const u = await checkUpdate();
+      setUpdate(u);
+      setState(u ? "available" : "current");
+    } catch (e) {
+      setError(String(e));
+      setState("idle");
+    }
+  };
+
+  const install = async () => {
+    setError(null);
+    setProgress(null);
+    setState("installing");
+    try {
+      await installUpdate(setProgress); // the app restarts when this succeeds
+    } catch (e) {
+      setError(String(e));
+      setState("available");
+    }
+  };
+
+  const toggle = async (enabled: boolean) => {
+    try {
+      onSettings(await setUpdateCheck(enabled));
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const fraction = progress?.total ? Math.min(1, progress.done / progress.total) : 0;
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border p-4 text-sm" style={panel}>
+      <div className="flex items-center gap-2 font-medium"><Download size={16} /> Updates</div>
+      <label className="flex cursor-pointer items-center justify-between gap-3">
+        <span>Check for updates automatically (once a day)</span>
+        <input type="checkbox" className="h-4 w-4" checked={settings?.auto_update ?? false} disabled={!settings}
+          onChange={(e) => void toggle(e.target.checked)} />
+      </label>
+      <p style={{ color: "var(--text-dim)" }}>
+        Checking asks github.com for the latest release. Nothing about you or your files is sent, and nothing is
+        installed unless you choose to.
+      </p>
+      {state === "available" && update && (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-3">
+            <span>Version {update.version} is available <span style={{ color: "var(--text-dim)" }}>(you have {update.current})</span></span>
+            <button className={button} style={primary} onClick={() => void install()}>Download and install</button>
+          </div>
+          {update.notes && (
+            <details className="text-xs">
+              <summary className="cursor-pointer">What’s new</summary>
+              <pre className="mt-2 max-h-48 select-text overflow-auto whitespace-pre-wrap rounded-lg p-2 text-[11px] leading-snug"
+                style={{ background: "var(--track)" }}>{update.notes}</pre>
+            </details>
+          )}
+        </div>
+      )}
+      {state === "installing" && (
+        <div className="flex flex-col gap-2">
+          <div className="h-1.5 overflow-hidden rounded-full" style={{ background: "var(--track)" }}>
+            <div className="h-full rounded-full transition-transform" style={{ background: "var(--accent)", transformOrigin: "left", transform: `scaleX(${fraction})` }} />
+          </div>
+          <span className="tabular-nums" style={{ color: "var(--text-dim)" }}>
+            {progress?.total && progress.done >= progress.total
+              ? "Installing… Rupantar will restart."
+              : progress?.total ? `Downloading… ${formatBytes(progress.done)} of ${formatBytes(progress.total)}` : "Downloading…"}
+          </span>
+        </div>
+      )}
+      {state !== "available" && state !== "installing" && (
+        <div className="flex items-center justify-between gap-3">
+          <span style={{ color: "var(--text-dim)" }}>{state === "current" ? "You have the latest version." : ""}</span>
+          <button className={button} style={secondary} disabled={state === "checking"} onClick={() => void check()}>
+            {state === "checking" ? "Checking…" : "Check for updates"}
+          </button>
+        </div>
+      )}
+      {error && <p role="alert" style={{ color: "#f87171" }}>{error}</p>}
+    </section>
   );
 }
 

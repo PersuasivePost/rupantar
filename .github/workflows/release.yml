@@ -67,10 +67,17 @@ jobs:
       - run: npm ci
 
       # The Office and AI packs are not bundled: the app downloads them after the user agrees.
+      # The signing key signs the updater packages (`createUpdaterArtifacts`); tauri-action then
+      # uploads `latest.json`, which installed apps read from the latest *published* release.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
+          includeUpdaterJson: true
+          # Windows updates use the per-user NSIS installer, not the MSI (which needs admin).
+          updaterJsonPreferNsis: true
           tagName: ${{ github.ref_name }}
           releaseName: Rupantar ${{ github.ref_name }}
           releaseBody: "See the README for install notes. macOS builds are unsigned: right-click → Open the first time."

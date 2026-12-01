@@ -11,7 +11,8 @@
 operation and the converted file is written next to the original.
 
 Everything runs on your machine. There is no telemetry and conversions never touch the network.
-The one exception is the optional packs below, which download only after you agree.
+The only exceptions are the optional packs below, which download only after you agree, and update
+checks, which happen only when you ask (see the FAQ).
 
 ## Demo
 
@@ -135,6 +136,15 @@ your converted files.
 The data directory holds the packs, the log file (`logs/rupantar.log`) and the settings. Nothing
 else is written outside the app's own folders.
 
+### How does Rupantar update?
+
+From version 0.1.3, Settings → **Updates** has a *Check for updates* button. You can also turn on
+*Check for updates automatically*, which checks once a day; it is off unless you turn it on. A check
+fetches one small file (`latest.json`) from this repository's latest GitHub release, and nothing
+about you or your files is sent. If a new version exists, you decide whether to install it. Every
+update is signed, and Rupantar refuses one whose signature doesn't match. Versions 0.1.0–0.1.2
+can't update themselves: install 0.1.3 once from the [Releases](../../releases) page.
+
 ### Something went wrong. What do I include in a bug report?
 
 Open Settings → About → **Copy debug info** and paste it into the
@@ -158,6 +168,10 @@ scripts/fetch-pdfium.sh        # pdfium (src-tauri/resources/pdfium/)
 npm run tauri dev              # run the desktop app
 npm run tauri build            # build the installers into src-tauri/target/release/bundle/
 ```
+
+`npm run tauri build` also signs the update packages, so it needs `TAURI_SIGNING_PRIVATE_KEY` (and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) set; generate your own pair with `npx tauri signer generate` and put
+its public key in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`) for a fork. `tauri dev` needs neither.
 
 Both scripts take a target triple (`scripts/fetch-sidecars.sh aarch64-apple-darwin`) and verify
 pinned SHA-256 digests. For a universal macOS build, run `scripts/fetch-universal-macos.sh` and

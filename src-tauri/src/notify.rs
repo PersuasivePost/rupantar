@@ -11,6 +11,8 @@ use crate::shell::RADIAL;
 
 const ACTION_TYPE: &str = "result";
 const ACTION_SHOW: &str = "show";
+/// `extra` key that marks the update notification: a click opens Settings, not a folder.
+const KIND_UPDATE: &str = "update";
 
 /// The newest result, which a click on any notification falls back to when it can't say which
 /// file it was about.
@@ -25,6 +27,11 @@ pub fn init(app: &AppHandle) {
     let handle = app.clone();
     let _ = notifications.on_action(move |performed| {
         if !matches!(performed.action_id(), ACTION_SHOW | "tap") {
+            return;
+        }
+        let kind = performed.notification().and_then(|n| n.extra().get("kind")).and_then(|v| v.as_str());
+        if kind == Some(KIND_UPDATE) {
+            crate::shell::open_settings(&handle);
             return;
         }
         let named = performed
@@ -72,6 +79,20 @@ pub fn failed(app: &AppHandle, label: &str, error: &str) {
     if radial_hidden(app) {
         let body: String = error.chars().take(200).collect();
         show(app, format!("{label} failed"), body, None);
+    }
+}
+
+/// An automatic check (which the user opted into) found a new version. A click opens Settings,
+/// where the user decides whether to install it.
+pub fn update_available(app: &AppHandle, version: &str) {
+    let n = app
+        .notification()
+        .builder()
+        .title(format!("Rupantar {version} is available"))
+        .body("Open Settings to install it.")
+        .extra("kind", KIND_UPDATE);
+    if let Err(e) = n.show() {
+        crate::log!("could not show a notification: {e}");
     }
 }
 

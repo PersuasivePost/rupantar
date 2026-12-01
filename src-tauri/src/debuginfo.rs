@@ -107,7 +107,9 @@ pub async fn debug_info(app: AppHandle, engine: State<'_, Engine>) -> Result<Str
         if cfg!(windows) {
             lines.push(format!("Elevated: {}", if shell::is_elevated() { "yes" } else { "no" }));
         }
-        lines.push(format!("Hotkey: {}", settings::load(&app).shortcut));
+        let saved = settings::load(&app);
+        lines.push(format!("Hotkey: {}", saved.shortcut));
+        lines.push(format!("Automatic update checks: {}", if saved.auto_update { "on" } else { "off" }));
         lines.push(String::new());
         lines.push("Tools".into());
         lines.push(tool_line("pandoc", config.pandoc_path.as_deref(), &["--version"]));

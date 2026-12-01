@@ -8,6 +8,7 @@ mod packs;
 mod settings;
 mod shell;
 mod tray;
+mod updater;
 
 use std::path::Path;
 
@@ -26,6 +27,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        // Used only from Rust (`updater.rs`); no `updater:` permission is granted to the webview.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .invoke_handler(tauri::generate_handler![
             commands::list_operations,
@@ -48,6 +51,10 @@ pub fn run() {
             packs::cancel_pack,
             packs::remove_pack,
             packs::third_party_notices,
+            updater::check_update,
+            updater::pending_update,
+            updater::install_update,
+            updater::set_update_check,
         ])
         .on_window_event(shell::on_window_event)
         .setup(|app| {
@@ -69,6 +76,7 @@ pub fn run() {
             app.manage(commands::Runs::default());
             app.manage(packs::PackJobs::default());
             app.manage(notify::LastResult::default());
+            app.manage(updater::Updates::default());
             notify::init(app.handle());
 
             let handle = app.handle();
@@ -83,6 +91,7 @@ pub fn run() {
                 crate::log!("could not update autostart: {e}");
             }
             tray::build(handle)?;
+            updater::start(handle);
 
             // Files passed on the very first launch ("Open with Rupantar").
             let args: Vec<String> = std::env::args().skip(1).collect();
