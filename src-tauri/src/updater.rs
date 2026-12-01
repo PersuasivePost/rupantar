@@ -2,10 +2,10 @@
 //! through `tauri-plugin-updater`, which checks each package against the public key in
 //! `tauri.conf.json` before installing it.
 //!
-//! Consent: this is the second network path in the app (after pack downloads). A check runs
-//! only when the user presses "Check for updates" in Settings, or once a day if they turned on
-//! "Check for updates automatically" (off by default). An update is installed only from their
-//! button. A check sends nothing but an ordinary HTTPS request for one file.
+//! Network: this is the second network path in the app (after pack downloads). A check runs
+//! when the user presses "Check for updates" in Settings, and once a day while "Check for
+//! updates automatically" is on (the default; the user can turn it off). An update is installed
+//! only from their button. A check sends nothing but an ordinary HTTPS request for one file.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -134,12 +134,12 @@ pub fn set_update_check(app: AppHandle, enabled: bool) -> Result<Settings, Strin
     Ok(current)
 }
 
-/// Whether an automatic check is due: the user opted in and the last one was a day ago or more.
+/// Whether an automatic check is due: the setting is on and the last check was a day ago or more.
 fn due(settings: &Settings, now: u64) -> bool {
     settings.auto_update && settings.last_update_check.is_none_or(|t| now.saturating_sub(t) >= DAY)
 }
 
-/// Background loop for opted-in automatic checks: a minute after start, then hourly it sees
+/// Background loop for automatic checks: a minute after start, then hourly it sees
 /// whether a day has passed since the last check. Reads the setting each time, so turning it
 /// off in Settings takes effect without a restart.
 pub fn start(app: &AppHandle) {
@@ -171,13 +171,13 @@ mod tests {
     }
 
     #[test]
-    fn never_checks_without_consent() {
+    fn never_checks_when_turned_off() {
         assert!(!due(&with(false, None), 10 * DAY));
         assert!(!due(&with(false, Some(0)), 10 * DAY));
     }
 
     #[test]
-    fn checks_once_a_day_when_opted_in() {
+    fn checks_once_a_day_when_on() {
         assert!(due(&with(true, None), 5));
         assert!(!due(&with(true, Some(100)), 100 + DAY - 1));
         assert!(due(&with(true, Some(100)), 100 + DAY));

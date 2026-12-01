@@ -11,8 +11,8 @@
 operation and the converted file is written next to the original.
 
 Everything runs on your machine. There is no telemetry and conversions never touch the network.
-The only exceptions are the optional packs below, which download only after you agree, and update
-checks, which happen only when you ask (see the FAQ).
+The only exceptions are the optional packs below, which download only after you agree, and a daily
+update check, which you can turn off (see the FAQ).
 
 ## Demo
 
@@ -138,8 +138,9 @@ else is written outside the app's own folders.
 
 ### How does Rupantar update?
 
-From version 0.1.3, Settings → **Updates** has a *Check for updates* button. You can also turn on
-*Check for updates automatically*, which checks once a day; it is off unless you turn it on. A check
+From version 0.1.3, Rupantar checks for a new version once a day and shows a notification when
+one is out. You can turn this off in Settings → **Updates** (*Check for updates automatically*) and
+use the *Check for updates* button instead. A check
 fetches one small file (`latest.json`) from this repository's latest GitHub release, and nothing
 about you or your files is sent. If a new version exists, you decide whether to install it. Every
 update is signed, and Rupantar refuses one whose signature doesn't match. Versions 0.1.0–0.1.2

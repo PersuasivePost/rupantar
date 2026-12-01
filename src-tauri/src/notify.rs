@@ -82,7 +82,7 @@ pub fn failed(app: &AppHandle, label: &str, error: &str) {
     }
 }
 
-/// An automatic check (which the user opted into) found a new version. A click opens Settings,
+/// An automatic check found a new version. A click opens Settings,
 /// where the user decides whether to install it.
 pub fn update_available(app: &AppHandle, version: &str) {
     let n = app

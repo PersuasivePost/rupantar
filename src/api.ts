@@ -275,7 +275,7 @@ export interface Settings {
   autostart: boolean;
   /** Folder the file picker opened last. */
   last_dir?: string | null;
-  /** Check GitHub for a new version once a day (off unless the user turns it on). */
+  /** Check GitHub for a new version once a day (on by default). */
   auto_update: boolean;
   /** Unix seconds of the last update check, automatic or manual. */
   last_update_check?: number | null;
@@ -342,7 +342,7 @@ export async function setHideOnBlur(enabled: boolean): Promise<void> {
   if (isTauri()) await invoke("set_hide_on_blur", { enabled });
 }
 
-const DEFAULT_SETTINGS: Settings = { shortcut: "CommandOrControl+Shift+Space", autostart: false, auto_update: false };
+const DEFAULT_SETTINGS: Settings = { shortcut: "CommandOrControl+Shift+Space", autostart: false, auto_update: true };
 let mockSettings = { ...DEFAULT_SETTINGS };
 
 export async function getSettings(): Promise<Settings> {
@@ -363,8 +363,8 @@ export async function setAutostart(enabled: boolean): Promise<Settings> {
 }
 
 // ── Updates ──────────────────────────────────────────────────────────────────────────────────
-// Network use with consent only: a check runs when the user presses "Check for updates", or
-// daily if they turned automatic checks on; an install only from their button.
+// A check runs when the user presses "Check for updates", and daily while automatic checks are
+// on (the default); an install only from their button.
 
 export interface UpdateInfo {
   version: string;

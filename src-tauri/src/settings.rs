@@ -12,7 +12,7 @@ pub struct Settings {
     pub autostart: bool,
     /// Folder the file picker opened last (the parent of the first file chosen).
     pub last_dir: Option<String>,
-    /// Check GitHub for a new version once a day. Off unless the user turns it on (network).
+    /// Check GitHub for a new version once a day. On by default; the user can turn it off.
     pub auto_update: bool,
     /// When the last update check ran (Unix seconds), automatic or manual.
     pub last_update_check: Option<u64>,
@@ -24,7 +24,7 @@ impl Default for Settings {
             shortcut: DEFAULT_SHORTCUT.to_string(),
             autostart: false,
             last_dir: None,
-            auto_update: false,
+            auto_update: true,
             last_update_check: None,
         }
     }
@@ -59,7 +59,7 @@ mod tests {
     fn missing_fields_take_defaults() {
         let s: Settings = serde_json::from_str(r#"{"autostart": true}"#).unwrap();
         assert_eq!(s, Settings { autostart: true, ..Settings::default() });
-        assert!(!s.auto_update, "update checks must stay off unless the user turns them on");
+        assert!(s.auto_update, "update checks are on by default, also for settings saved before 0.1.3");
     }
 
     #[test]
