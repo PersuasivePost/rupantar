@@ -52,6 +52,10 @@ Download the installer for your system from the
 
 Rupantar lives in the system tray (on macOS, the menu bar). Quit it from the tray menu.
 
+Upgrading by hand? **Quit Rupantar from the tray first.** Otherwise the old version keeps running,
+and opening Rupantar again just hands over to it (Settings → About still shows the old version).
+From 0.1.3 on, updates installed from Settings restart the app for you.
+
 ### Optional packs
 
 Some operations need a larger component. **They are not bundled with the app**; Rupantar offers to
