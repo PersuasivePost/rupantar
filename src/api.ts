@@ -173,7 +173,7 @@ function withAvailability(ops: Operation[]): Operation[] {
     return (id.startsWith("doc.") && !/^doc\.(extract_images|compress)/.test(id) && !mockTools.pandoc) ||
       (/^pdf\.to_(pptx|docx\.text)$/.test(id) && !mockTools.pandoc) ||
       (id === "doc.to_pdf" && !mockTools.typst) ||
-      (/^pdf\.to_(image|png|jpg|text|pptx|docx\.text)/.test(id) && !mockTools.pdfium);
+      (/^pdf\.to_(image|png|jpg|text|pptx|xlsx|docx\.text)/.test(id) && !mockTools.pdfium);
   };
   // The snapshot is taken with every tool present, so `available: false` there means planned.
   return ops.map((o) => ({

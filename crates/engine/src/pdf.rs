@@ -9,6 +9,7 @@
 //! - `pdf.to_png.<dpi>` / `pdf.to_jpg.<dpi>` (listed under `pdf.to_image`): one image per page (option `dpi`, 1..=1200), white
 //!   background; `name (page N).png`, or `name (converted).png` for a one-page PDF. Unavailable
 //!   (listed, not rendered by the menu) when pdfium isn't found.
+//! - `pdf.to_xlsx`: one worksheet per page with a supported digital ruled table (needs PDFium).
 //! - `pdf.to_pptx` (pages rendered at 150 DPI, one per slide, deck built by pandoc; slides take
 //!   the first page's aspect ratio; needs pdfium and pandoc).
 //! - `pdf.to_docx.<layout|text>` ("To Word", option `mode`; the bare id is `text`):
@@ -23,6 +24,8 @@
 //! New documents keep the selected pages' content, resources and annotations; bookmarks
 //! (outlines), form fields and document metadata are not carried over. Encrypted PDFs open
 //! only if they need no password.
+
+mod tables;
 
 use std::collections::BTreeSet;
 use std::io::Cursor;
@@ -67,6 +70,7 @@ enum Action {
     PageNumbers(Corner),
     Watermark(String),
     Text { markdown: bool },
+    ToXlsx,
     /// pdfium + pandoc.
     ToPptx,
     /// `layout`: LibreOffice; else pdfium + pandoc.
@@ -122,6 +126,7 @@ fn parse_action(id: &str, options: &Options) -> Result<Action> {
     let invalid = |key: &str, v: &str| EngineError::InvalidOption(format!("`{key}` is not valid: `{v}`"));
     match parts.as_slice() {
         ["pdf", "split"] => Ok(Action::Split),
+        ["pdf", "to_xlsx"] => Ok(Action::ToXlsx),
         ["pdf", "extract", rest @ ..] => Ok(Action::Extract(value(options, "pages", rest)?.into_owned())),
         ["pdf", "rotate", rest @ ..] => {
             let v = value(options, "degrees", rest)?;
@@ -1338,6 +1343,7 @@ impl Converter for PdfConverter {
                 .with_children(vec![op("pdf.to_text.txt", "Plain text", "Text"), op("pdf.to_text.md", "Markdown", "FileCode")])
                 .available(render),
             catalog::op("pdf.to_pptx").available(render && self.pandoc.is_some()),
+            catalog::op("pdf.to_xlsx").available(render),
             // Available as a parent: "Keep layout" offers the Office pack when it's missing.
             catalog::op("pdf.to_docx").with_children(vec![
                 op("pdf.to_docx.layout", "Keep layout", "LayoutTemplate").available(self.soffice.is_some()).needs_pack(crate::libreoffice::PACK),
@@ -1393,6 +1399,11 @@ impl Converter for PdfConverter {
             Action::Text { markdown } => {
                 let library = self.pdfium.as_deref().ok_or_else(|| EngineError::ToolMissing("pdfium".into()))?;
                 inputs.iter().map(|i| to_text(library, i, markdown)).collect()
+            }
+            Action::ToXlsx => {
+                job.check()?;
+                let library = self.pdfium.as_deref().ok_or_else(|| EngineError::ToolMissing("pdfium".into()))?;
+                tables::convert(pdfium(library)?, inputs, job)
             }
             Action::ToPptx => {
                 let (pdfium, pandoc) = self.office_tools()?;
@@ -1720,6 +1731,7 @@ mod tests {
                 ("pdf.watermark".into(), true),
                 ("pdf.to_text".into(), false),
                 ("pdf.to_pptx".into(), false),
+                ("pdf.to_xlsx".into(), false),
                 ("pdf.to_docx".into(), true),
             ]
         );

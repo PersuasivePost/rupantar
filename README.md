@@ -56,6 +56,17 @@ Upgrading by hand? **Quit Rupantar from the tray first.** Otherwise the old vers
 and opening Rupantar again just hands over to it (Settings → About still shows the old version).
 From 0.1.3 on, updates installed from Settings restart the app for you.
 
+### PDF to Excel
+
+To Excel exports upright, digitally generated PDFs with one complete ruled table per
+page. Each worksheet names its source page. Plain prose pages are skipped. Recognized
+grids with incomplete rulings or text crossing a cell border stop the export before
+a workbook is written. Borderless tables, merged cells, forms and scans are outside
+this operation's scope.
+
+Identifiers and other text stay literal. Plain numbers under common headings such as
+Amount or Quantity are written as numbers, and empty cells stay blank.
+
 ### Optional packs
 
 Some operations need a larger component. **They are not bundled with the app**; Rupantar offers to

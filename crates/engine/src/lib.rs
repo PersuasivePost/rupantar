@@ -635,7 +635,7 @@ mod tests {
             visible(&r.operations(mime::PDF)),
             [
                 "pdf.compress", "pdf.to_docx", "pdf.to_image", "pdf.split", "pdf.rotate", "pdf.extract", "pdf.to_pptx",
-                "pdf.to_text", "pdf.watermark", "pdf.page_numbers", "copy",
+                "pdf.to_xlsx", "pdf.to_text", "pdf.watermark", "pdf.page_numbers", "copy",
             ]
         );
         assert_eq!(
