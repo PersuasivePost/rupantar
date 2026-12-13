@@ -158,6 +158,22 @@ fn pdf_to_xlsx_rejects_empty_and_ambiguous_input_without_partial_workbooks() {
 }
 
 #[test]
+fn pdf_to_xlsx_rejects_incomplete_right_and_bottom_rulings_after_a_valid_page() {
+    let Some(registry) = registry() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["parts-missing-right.pdf", "parts-missing-bottom.pdf"] {
+        let source = input(dir.path(), name);
+        let error = run(&registry, &[source], &Job::default()).unwrap_err();
+        assert!(
+            matches!(error, EngineError::UnsupportedFormat(message)
+                if message.contains("page 2") && message.contains("complete rectangular table")),
+            "{name} should stop the entire export"
+        );
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[test]
 fn pdf_to_xlsx_cancel_leaves_only_the_inputs() {
     let Some(registry) = registry() else { return };
     let dir = tempfile::tempdir().unwrap();

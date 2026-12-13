@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use pdfium_render::prelude::{
-    PdfPage, PdfPageObjectCommon, PdfPageObjectsCommon, PdfPageRenderRotation, PdfPathSegmentType, PdfPathSegments,
-    PdfPoints, PdfRect, Pdfium,
+    PdfPage, PdfPageIndex, PdfPageObjectCommon, PdfPageObjectsCommon, PdfPageRenderRotation, PdfPages, PdfPathSegmentType,
+    PdfPathSegments, PdfRect, Pdfium, PdfiumError,
 };
 use rust_xlsxwriter::{Format, Workbook};
 
@@ -41,6 +41,7 @@ struct Rulings {
     horizontal: Vec<Rule>,
     vertical: Vec<Rule>,
     other: Vec<PdfRect>,
+    contains_image: bool,
 }
 
 impl Rulings {
@@ -66,8 +67,15 @@ impl Rulings {
 
     fn read(page: &PdfPage, job: &Job, page_number: usize) -> Result<Self> {
         let mut rules = Self::default();
-        for object in page.objects().iter() {
+        let objects = page.objects();
+        for index in 0..objects.len() {
             job.check()?;
+            let object = objects.get(index).map_err(pdfium_error)?;
+            // A form may contain another table and cannot be ignored.
+            if object.as_x_object_form_object().is_some() {
+                return Err(unsupported(page_number, "nested form objects are not supported"));
+            }
+            rules.contains_image |= object.as_image_object().is_some();
             let Some(path) = object.as_path_object() else {
                 continue;
             };
@@ -78,11 +86,13 @@ impl Rulings {
             let mut previous = None;
             let mut start = None;
             let mut orthogonal = true;
-            for (index, segment) in segments.iter().enumerate() {
+            let count = segments.len();
+            if count as usize > MAX_OBJECTS {
+                return Err(unsupported(page_number, "too many path segments"));
+            }
+            for index in 0..count {
                 job.check()?;
-                if index >= MAX_OBJECTS {
-                    return Err(unsupported(page_number, "too many path segments"));
-                }
+                let segment = segments.get(index).map_err(pdfium_error)?;
                 let (x, y) = segment.point();
                 let point = (x.value, y.value);
                 if !point.0.is_finite() || !point.1.is_finite() {
@@ -91,6 +101,9 @@ impl Rulings {
                 match (segment.segment_type(), previous) {
                     (PdfPathSegmentType::MoveTo, _) => start = Some(point),
                     (PdfPathSegmentType::LineTo, Some(from)) => orthogonal &= rules.line(from, point),
+                    (PdfPathSegmentType::Unknown, _) => {
+                        return Err(unsupported(page_number, "a path segment could not be read"));
+                    }
                     _ => orthogonal = false,
                 }
                 previous = Some(point);
@@ -135,8 +148,18 @@ impl Grid {
 
         let x = axes(&rules.vertical, &rules.horizontal);
         let y = axes(&rules.horizontal, &rules.vertical);
-        // A plain frame and free-standing decorative strokes aren't table candidates.
-        if x.len() < 2 || y.len() < 2 || (x.len() == 2 && y.len() == 2) {
+        if x.len() < 2 || y.len() < 2 {
+            return Ok(None);
+        }
+        let grid = Self { x, y };
+        // An interior line can look like an outer ruling when a border is missing.
+        if Self::has_unmatched_rule(&rules.vertical, &grid.x, &grid.y)
+            || Self::has_unmatched_rule(&rules.horizontal, &grid.y, &grid.x)
+        {
+            return Err(unsupported(page_number, "rulings do not form one complete rectangular table"));
+        }
+        // A plain closed frame is not a table.
+        if grid.x.len() == 2 && grid.y.len() == 2 {
             return Ok(None);
         }
         let complete = |coordinates: &[f32], span: &[f32], lines: &[Rule]| {
@@ -148,13 +171,10 @@ impl Grid {
                     .any(|rule| (rule.at - axis).abs() <= RULE_TOLERANCE && rule.covers(start, end))
             })
         };
-        let grid = Self { x, y };
         if grid.x.len() < 3
             || grid.y.len() < 3
             || !complete(&grid.x, &grid.y, &rules.vertical)
             || !complete(&grid.y, &grid.x, &rules.horizontal)
-            || Self::has_partial_rule(&rules.vertical, &grid.x, &grid.y)
-            || Self::has_partial_rule(&rules.horizontal, &grid.y, &grid.x)
             || rules.other.iter().any(|rect| grid.overlaps(rect))
         {
             return Err(unsupported(page_number, "rulings do not form one complete rectangular table"));
@@ -162,14 +182,18 @@ impl Grid {
         Ok(Some(grid))
     }
 
-    fn has_partial_rule(rules: &[Rule], axes: &[f32], span: &[f32]) -> bool {
+    fn has_unmatched_rule(rules: &[Rule], axes: &[f32], span: &[f32]) -> bool {
+        let start = span[0];
         let end = span[span.len() - 1];
         rules.iter().any(|rule| {
-            rule.at > axes[0] + RULE_TOLERANCE
-                && rule.at < axes[axes.len() - 1] - RULE_TOLERANCE
+            let crosses_grid = rule.at >= axes[0] - RULE_TOLERANCE
+                && rule.at <= axes[axes.len() - 1] + RULE_TOLERANCE
                 && rule.start < end - RULE_TOLERANCE
-                && rule.end > span[0] + RULE_TOLERANCE
-                && !axes.iter().any(|&axis| (rule.at - axis).abs() <= RULE_TOLERANCE)
+                && rule.end > start + RULE_TOLERANCE;
+            crosses_grid
+                && (rule.start < start - RULE_TOLERANCE
+                    || rule.end > end + RULE_TOLERANCE
+                    || !axes.iter().any(|&axis| (rule.at - axis).abs() <= RULE_TOLERANCE))
         })
     }
 
@@ -237,18 +261,14 @@ fn table(page: &PdfPage, page_number: usize, job: &Job, cells: &mut usize) -> Re
     if page.rotation().map_err(pdfium_error)? != PdfPageRenderRotation::None {
         return Err(unsupported(page_number, "rotated pages are not supported"));
     }
-    if page.objects().len() > MAX_OBJECTS {
+    let objects = page.objects();
+    if objects.len() > MAX_OBJECTS {
         return Err(unsupported(page_number, "too many page objects"));
     }
-    // Nested forms can contain another entire table. Reject rather than silently skipping it.
-    if page.objects().iter().any(|object| object.as_x_object_form_object().is_some()) {
-        return Err(unsupported(page_number, "nested form objects are not supported"));
-    }
-    let Some(grid) = Grid::detect(&Rulings::read(page, job, page_number)?, page_number)? else {
-        // A scan could hold more rows from an earlier page. Don't produce a partial workbook.
-        if page.text().map_err(pdfium_error)?.is_empty()
-            && page.objects().iter().any(|object| object.as_image_object().is_some())
-        {
+    let rules = Rulings::read(page, job, page_number)?;
+    let Some(grid) = Grid::detect(&rules, page_number)? else {
+        // An image-only page could hide more records from an earlier page.
+        if rules.contains_image && page.text().map_err(pdfium_error)?.is_empty() {
             return Err(unsupported(page_number, "image-only pages require OCR"));
         }
         return Ok(None);
@@ -261,8 +281,9 @@ fn table(page: &PdfPage, page_number: usize, job: &Job, cells: &mut usize) -> Re
 
     let page_text = page.text().map_err(pdfium_error)?;
     let mut data: Vec<Vec<Vec<TextRun>>> = (0..rows).map(|_| (0..cols).map(|_| Vec::new()).collect()).collect();
-    for object in page.objects().iter() {
+    for index in 0..objects.len() {
         job.check()?;
+        let object = objects.get(index).map_err(pdfium_error)?;
         if object.as_path_object().is_some() {
             continue;
         }
@@ -282,7 +303,13 @@ fn table(page: &PdfPage, page_number: usize, job: &Job, cells: &mut usize) -> Re
         if matrix.b().abs() > 0.001 || matrix.c().abs() > 0.001 || matrix.a() <= 0.0 || matrix.d() <= 0.0 {
             return Err(unsupported(page_number, "rotated or skewed table text is not supported"));
         }
-        let glyph_bottom = PdfPoints::new(rect.bottom().value + text.descent(&page_text).map_err(pdfium_error)?.value);
+        let chars = text.chars(&page_text).map_err(pdfium_error)?;
+        let mut glyph_bottom = rect.bottom();
+        for index in 0..chars.len() {
+            job.check()?;
+            let glyph = chars.get(index).map_err(pdfium_error)?;
+            glyph_bottom = glyph_bottom.min(glyph.tight_bounds().map_err(pdfium_error)?.bottom());
+        }
         let glyph_bounds = PdfRect::new(glyph_bottom, rect.left(), rect.top(), rect.right());
         let (row, col) = grid
             .cell(&glyph_bounds)
@@ -308,15 +335,20 @@ fn table(page: &PdfPage, page_number: usize, job: &Job, cells: &mut usize) -> Re
     Ok(Some(rows))
 }
 
-fn workbook(pdfium: &Pdfium, input: &Path, job: &Job) -> Result<Vec<u8>> {
+type PageReader = for<'a> fn(&PdfPages<'a>, PdfPageIndex) -> std::result::Result<PdfPage<'a>, PdfiumError>;
+
+fn workbook(pdfium: &Pdfium, input: &Path, job: &Job, read_page: PageReader) -> Result<Vec<u8>> {
     let document = pdfium.load_pdf_from_file(input, None).map_err(pdfium_error)?;
     let mut workbook = Workbook::new();
     let wrap = Format::new().set_text_wrap();
     let mut cells = 0;
     let mut worksheets = 0;
-    for (index, page) in document.pages().iter().enumerate() {
+    let pages = document.pages();
+    for index in 0..pages.len() {
         job.check()?;
-        let page_number = index + 1;
+        let page_number = index as usize + 1;
+        let page = read_page(pages, index)
+            .map_err(|error| EngineError::Pdfium(format!("could not read PDF page {page_number}: {error:?}")))?;
         let Some(rows) = table(&page, page_number, job, &mut cells)? else {
             continue;
         };
@@ -357,6 +389,10 @@ fn workbook(pdfium: &Pdfium, input: &Path, job: &Job) -> Result<Vec<u8>> {
 }
 
 pub(super) fn convert(pdfium: &Pdfium, inputs: &[PathBuf], job: &Job) -> Result<Vec<PathBuf>> {
+    convert_with_page_reader(pdfium, inputs, job, |pages, index| pages.get(index))
+}
+
+fn convert_with_page_reader(pdfium: &Pdfium, inputs: &[PathBuf], job: &Job, read_page: PageReader) -> Result<Vec<PathBuf>> {
     // Validate the entire selection before creating any output, including a valid file
     // followed by an ambiguous or empty one.
     let mut books = Vec::with_capacity(inputs.len());
@@ -364,7 +400,7 @@ pub(super) fn convert(pdfium: &Pdfium, inputs: &[PathBuf], job: &Job) -> Result<
     for (index, input) in inputs.iter().enumerate() {
         job.report(index as f32 / inputs.len() as f32, "Reading PDF tables");
         job.check()?;
-        let bytes = workbook(pdfium, input, job)?;
+        let bytes = workbook(pdfium, input, job, read_page)?;
         total_bytes += bytes.len();
         if total_bytes > MAX_WORKBOOK_BYTES {
             return Err(EngineError::InvalidOption("too much XLSX output in one selection".into()));
@@ -387,4 +423,39 @@ pub(super) fn convert(pdfium: &Pdfium, inputs: &[PathBuf], job: &Job) -> Result<
         }
     }
     write_all_or_nothing(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pdf_to_xlsx_aborts_after_a_later_page_read_failure() {
+        let project = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let library_dir = project.join("../../src-tauri/resources/pdfium");
+        let Some(library) = super::super::find_pdfium(&[library_dir]) else {
+            assert!(
+                std::env::var_os("RUPANTAR_PDF_TABLE_TEST_REQUIRED").is_none(),
+                "pinned PDFium is required for the later-read regression"
+            );
+            eprintln!("skipping PDF page read failure: PDFium not found");
+            return;
+        };
+        let pdfium = super::super::pdfium(&library).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("parts-two-pages.pdf");
+        std::fs::copy(project.join("tests/fixtures/ruled-tables/parts-two-pages.pdf"), &input).unwrap();
+
+        fn read_with_failure<'a>(pages: &PdfPages<'a>, index: PdfPageIndex) -> std::result::Result<PdfPage<'a>, PdfiumError> {
+            // Page one loads and builds a worksheet. Force a real indexed-read error
+            // when the converter asks for the second page.
+            pages.get(if index == 1 { pages.len() } else { index })
+        }
+
+        let error =
+            convert_with_page_reader(pdfium, std::slice::from_ref(&input), &Job::default(), read_with_failure).unwrap_err();
+        assert!(matches!(error, EngineError::Pdfium(message) if message.contains("could not read PDF page 2")));
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+        assert!(input.is_file());
+    }
 }
