@@ -334,7 +334,7 @@
         "priority": 70
       },
       {
-        "available": false,
+        "available": true,
         "group": "convert",
         "icon": "FileSpreadsheet",
         "id": "pdf.to_xlsx",

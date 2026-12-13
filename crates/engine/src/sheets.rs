@@ -226,7 +226,7 @@ fn workbook_to_csv(input: &Path, delimiter: u8) -> Result<Vec<PathBuf>> {
 /// A CSV field as an Excel number, if it is unambiguously one: `-?digits(.digits)?` with no
 /// leading zero (so ZIP codes and IDs like `007` stay text) and at most 15 significant digits
 /// (Excel's precision, so long IDs aren't rounded).
-fn as_number(field: &str) -> Option<f64> {
+pub(crate) fn as_number(field: &str) -> Option<f64> {
     let unsigned = field.strip_prefix('-').unwrap_or(field);
     let (int, frac) = match unsigned.split_once('.') {
         Some((i, f)) => (i, Some(f)),
